@@ -1,0 +1,16 @@
+<html lang="id">
+  <!-- SENGAJA tanpa <!doctype>: legacy/index.html berjalan dalam QUIRKS mode (BOM ganda sebelum doctype) dan seluruh
+       tampilannya tersetel di mode itu (tinggi baris teks kecil, tabel). Tanpa doctype = render identik. Keputusan 2026-11-15. -->
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/images/logo-web.png" />
+    <link rel="apple-touch-icon" href="/images/logo-web.png" />
+    <title>WFM Medika - Sistem Manajemen Kehadiran &amp; Operasional</title>
+  </head>
+  <!-- Kelas body = aplikasi lama. #root "contents" supaya isinya berperilaku sebagai anak langsung body (flex). -->
+  <body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col font-sans antialiased">
+    <div id="root" class="contents"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

@@ -1,0 +1,38 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+
+# Kredensial lokal — semua .env (root, backend/, docker/). Hanya .env.example / .env.default yang di-commit.
+**/.env
+!**/.env.example
+
+# Kunci & sertifikat
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Dump database & ekspor data (berisi data karyawan / password)
+*.sql
+!database/postgres/*.sql
+*.csv
+*.xlsx
+*.zip
+
+# Sertifikat CA database (Supabase) — lokal saja
+*.crt
+
+# Vercel CLI
+.vercel

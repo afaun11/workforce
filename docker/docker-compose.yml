@@ -1,0 +1,46 @@
+# PostgreSQL LOKAL untuk pengembangan WFM Medika (bukan produksi — lihat ../docker-compose.yml).
+# Jalankan dari root proyek:  npm run dev:db   (atau dari folder ini: docker compose up -d)
+# Kredensial dibaca dari docker/.env (salin dari .env.example, TIDAK di-commit).
+# Semua port hanya terbuka di 127.0.0.1. Port dipilih agar tidak bentrok dengan proyek lain di laptop ini
+# (PBF 5432/8081, NIE 5433/8082, halokirim 5434/8083).
+name: wfm-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: wfm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: ${PG_DATABASE:-wfm_db}
+      TZ: Asia/Jakarta
+      PGTZ: Asia/Jakarta
+    ports:
+      - "127.0.0.1:${PG_PORT:-5435}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../database/postgres:/docker-entrypoint-initdb.d:ro   # skema, hanya saat volume masih kosong
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Lihat isi database lewat browser (mirip phpMyAdmin): http://127.0.0.1:8084
+  # System: PostgreSQL | Server: postgres | User / Password / Database: lihat docker/.env
+  adminer:
+    image: adminer:4
+    container_name: wfm-adminer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "127.0.0.1:${ADMINER_PORT:-8084}:8080"
+
+volumes:
+  pgdata:
+    name: wfm-dev-pgdata

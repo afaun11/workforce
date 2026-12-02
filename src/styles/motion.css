@@ -1,0 +1,70 @@
+/* =====================================================================================================
+   motion.css — animasi ringan (di luar index.css, yang merupakan salinan apa adanya dari aplikasi lama).
+   Hanya opacity + transform (dikerjakan GPU, tanpa reflow), durasi pendek, tanpa library tambahan.
+   Pengguna yang memilih "kurangi gerakan" di HP/OS mendapat tampilan tanpa animasi.
+   ===================================================================================================== */
+
+/* Pindah halaman: konten baru muncul sedikit dari bawah */
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.page-enter {
+  animation: page-enter 0.22s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes motion-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.motion-fade-in {
+  animation: motion-fade-in 0.2s ease-out both;
+}
+
+/* Laci menu HP/tablet: geser masuk dari kiri (aturan lama memakai display:none -> muncul tiba-tiba) */
+@media (max-width: 1023px) {
+  #app-sidebar {
+    display: flex;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 280px;
+    max-width: 85vw;
+    z-index: 50;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.24s cubic-bezier(0.2, 0.7, 0.2, 1), visibility 0s linear 0.24s;
+  }
+  #app-sidebar.is-mobile-open {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.24s cubic-bezier(0.2, 0.7, 0.2, 1), visibility 0s;
+  }
+}
+
+/* Laci HP selalu lebar penuh walau panel desktop sedang dikecilkan (pilihan "kecilkan" hanya untuk desktop) */
+@media (max-width: 1023px) {
+  #app-sidebar.is-collapsed { padding-left: 0.75rem; padding-right: 0.75rem; }
+  #app-sidebar.is-collapsed .sidebar-heading { display: block; }
+  #app-sidebar.is-collapsed .sidebar-text { display: inline; }
+  #app-sidebar.is-collapsed .sidebar-link { justify-content: flex-start; padding-left: 0.75rem; padding-right: 0.75rem; }
+  #app-sidebar.is-collapsed .sidebar-link.is-active::before { display: block !important; }
+}
+
+/* Panel desktop dikecilkan: judul kelompok disembunyikan, garis pemisah tetap jadi penanda kelompok */
+@media (min-width: 1024px) {
+  #app-sidebar.is-collapsed .sidebar-link {
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  .motion-fade-in {
+    animation: none;
+  }
+  #app-sidebar {
+    transition: none !important;
+  }
+}

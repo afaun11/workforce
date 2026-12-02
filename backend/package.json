@@ -1,0 +1,21 @@
+{
+  "name": "wfm-medika-server",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Backend Node.js + PostgreSQL WFM Medika (pengganti Supabase/Firestore/Google Sheets di legacy/index.html, mulai 2026-11-15).",
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\""
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "express": "^5.1.0",
+    "knex": "^3.1.0",
+    "pg": "^8.16.0"
+  }
+}

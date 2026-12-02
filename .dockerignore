@@ -1,0 +1,22 @@
+# Hanya kode sumber yang masuk build context. Data, rahasia, aplikasi lama, dan hasil build lokal TIDAK.
+**/node_modules
+dist
+legacy
+docker
+docs
+backend/test
+.claude
+.agents
+.vscode
+.git
+**/.env
+**/.env.*
+!**/.env.example
+**/*.log
+*.zip
+*.sql
+*.csv
+*.xlsx
+
+# Sertifikat CA database (Supabase) — lokal saja
+*.crt
