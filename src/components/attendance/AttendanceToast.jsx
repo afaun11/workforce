@@ -1,10 +1,10 @@
 // Toast hasil scan — markup dari legacy/index.html (#attendance-success-toast, baris 4268-4320),
-// gaya per jenis dari showProfessionalAttendanceToast(). Tampil 2,2 detik (non-blocking untuk scan massal).
+// gaya per jenis dari showProfessionalAttendanceToast(). Tampil 3 detik (owner 2 Des 2026), bisa ditutup dengan tombol silang.
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import BodyPortal from '../BodyPortal.jsx';
 
-const DURATION_MS = 2200;
+const DURATION_MS = 3000;
 
 function look(t) {
   if (t.kind === 'error') {

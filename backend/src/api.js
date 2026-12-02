@@ -81,7 +81,7 @@ export function mountApi(app) {
       lat: Number.isFinite(wh?.lat) ? wh.lat : null,
       lng: Number.isFinite(wh?.lng) ? wh.lng : null,
       allowed: radius + GPS_TOLERANCE_M,
-      gpsRequired: { camera: gpsRequired({ actor: req.user, method: 'camera', code: '' }), gun: gpsRequired({ actor: req.user, method: 'gun', code: '' }) },
+      gpsRequired: { camera: gpsRequired(), gun: gpsRequired() },
       gpsConfigured: Number.isFinite(wh?.lat) && Number.isFinite(wh?.lng),
     };
   }));

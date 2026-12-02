@@ -8,7 +8,7 @@
 // =====================================================================================================
 import { getDb } from './config.js';
 import { HttpError } from './http.js';
-import { isAdmin, isManagementSystemAccount, isScanner } from './permissions.js';
+import { isAdmin, isManagementSystemAccount } from './permissions.js';
 
 export const MAX_ACTIVE_SHIFT_MS = 18 * 60 * 60 * 1000;
 // Kode live 1 Des 2026: radius "Strict" — batas mutlak sesuai radius gudang (dulu +10 m).
@@ -43,16 +43,11 @@ export function distanceMeters(lat1, lon1, lat2, lon2) {
 }
 
 /**
- * Apakah scan ini wajib lolos radius GPS (aturan aplikasi lama):
- *  - Kamera: akun Scanner pos & Admin = "mode cepat" tanpa GPS; scan kartu admin juga tanpa GPS.
- *  - PDA / Barcode Gun (kode live 1 Des 2026, "mode instan"): tanpa GPS untuk akun Scanner pos dan input dari
- *    alat scanner fisik; ketikan manual non-admin sudah ditolak lebih dulu, jadi praktis Gun = tanpa GPS.
+ * Apakah scan ini wajib lolos radius GPS. Keputusan owner 2 Des 2026: SEMUA scan (kamera, akun Scanner pos,
+ * PDA / Barcode Gun, Admin) hanya diterima bila perangkat yang men-scan berada di dalam radius gudang.
+ * (Aplikasi lama membebaskan akun Scanner, Admin & alat fisik — pengecualian itu dihapus.)
  */
-export function gpsRequired({ actor, method, code, hardware = false }) {
-  const scannedAdmin = /^ADM|ADMIN/i.test(String(code ?? '').trim());
-  if (isAdmin(actor) || scannedAdmin) return false;
-  if (isScanner(actor)) return false;
-  if (method === 'gun' && hardware) return false;
+export function gpsRequired() {
   return true;
 }
 
@@ -72,7 +67,7 @@ export function checkGps(gps, wh) {
     ok: false,
     distance,
     allowed,
-    message: `Gagal Absen: Posisi Anda berada di luar radius resmi Gudang ${wh.code}! Jarak Anda ke titik gudang: ${distance} meter (Batas toleransi maksimal: ${allowed} meter). Dekatkan HP ke area Gudang ${wh.code} untuk melakukan presensi.`,
+    message: `Absen tidak tersimpan. Posisi perangkat ${distance} meter dari titik Gudang ${wh.code} (batas radius ${allowed} meter). Dekatkan perangkat ke area gudang lalu scan ulang.`,
   };
 }
 
@@ -222,17 +217,6 @@ export async function processScan({ actor, warehouse, code, type, method, gps, h
     });
   }
 
-  const wh = await db('warehouses').where({ code: warehouse }).first();
-  if (gpsRequired({ actor, method, code, hardware })) {
-    const g = checkGps(gps, wh);
-    if (!g.ok) {
-      return result('error', {
-        title: 'Di Luar Radius Gudang', subtitle: g.message, name: '-', nik: '-', dept: 'STAFF', warehouse, time: nowText,
-        statusText: 'GPS Tidak Valid', voice: 'Di luar lokasi', gpsDistance: g.distance,
-      });
-    }
-  }
-
   const otherWh = warehouse === 'MBI' ? 'MAI' : 'MBI';
   const users = await db('users').select('id', 'nik', 'name', 'warehouse', 'role', 'dept', 'outsource', 'status', 'barcode_value');
   const user = resolveScannedUser(code, users.filter((u) => u.warehouse === warehouse), users.filter((u) => u.warehouse === otherWh));
@@ -255,6 +239,21 @@ export async function processScan({ actor, warehouse, code, type, method, gps, h
       subtitle: `Kartu presensi "${user.name}" (${user.nik || user.id}) terdaftar di Gudang ${user.warehouse}. Tidak dapat absen di Scanner Gudang ${warehouse}. Silakan absen di Pos Scanner Gudang ${user.warehouse}.`,
       ...who(user, user.warehouse), time: nowText, statusText: `Khusus Gudang ${user.warehouse}`, voice: 'Beda gudang penempatan',
     });
+  }
+
+  // Radius dicek setelah kartu dikenali, supaya notifikasi "Di Luar Jangkauan" menyebut kartu siapa yang ditolak.
+  const wh = await db('warehouses').where({ code: warehouse }).first();
+  if (gpsRequired()) {
+    const g = checkGps(gps, wh);
+    if (!g.ok) {
+      const outOfRange = g.distance !== null;
+      return result('error', {
+        title: outOfRange ? 'Di Luar Jangkauan' : 'Lokasi GPS Tidak Terbaca',
+        subtitle: g.message, ...who(user, warehouse), time: nowText,
+        statusText: outOfRange ? 'Di Luar Jangkauan' : 'GPS Wajib Aktif', voice: outOfRange ? 'Di luar jangkauan' : 'Aktifkan GPS',
+        gpsDistance: g.distance, gpsFailed: true,
+      });
+    }
   }
 
   const nikKey = String(user.nik || user.id).toUpperCase();

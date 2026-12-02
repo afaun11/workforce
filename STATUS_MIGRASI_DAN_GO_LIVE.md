@@ -264,6 +264,9 @@ Perbedaan yang disengaja:
   ketuk/geser pin, "Lokasi Saya", tempel koordinat / link Google Maps, radius 10–1000 m. `PUT /api/warehouses/current/location`
   (izin `perm_sys_gps_edit`, gudang via `requestWarehouse`, koordinat harus di wilayah Indonesia). "Daftarkan GPS" = posisi HP
   jadi titik baru; "Input Manual" kini bisa ubah lat/lng; "Cek Jarak GPS" tanpa +10 m (sama dengan server).
+- **Radius wajib untuk SEMUA scan** (2 Des 2026, keputusan owner): akun Scanner pos, PDA / Barcode Gun dan Admin tidak lagi
+  dibebaskan dari GPS (`gpsRequired()` selalu true). Di luar radius = error **"Di Luar Jangkauan"** (menyebut kartu yang
+  di-scan, absen tidak tersimpan); GPS mati = "Lokasi GPS Tidak Terbaca". Notifikasi scan tampil 3 detik + tombol silang.
 - **Tidak dipindahkan:** kirim scan/cuti/lembur ke Google Sheets lewat Apps Script dan tarik "RECORD ABSEN" — keputusan
   owner 15 Nov masih berlaku (menunggu keputusan bila tim masih butuh Sheet; usulan: satu arah dari server).
 - Database dev sekarang **Supabase** (project baru, Session pooler, TLS terverifikasi `PG_SSL`/`PG_SSL_CA`), skema

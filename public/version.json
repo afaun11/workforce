@@ -1,5 +1,5 @@
 {
-  "version": "20261202_v3",
-  "updatedAt": "2026-12-02T16:00:00.000Z",
-  "description": "Titik GPS gudang bisa diatur lewat peta (ketuk/geser pin, Lokasi Saya, tempel link Google Maps) dengan radius 10-1000 m; Cek Jarak GPS disamakan dengan aturan server."
+  "version": "20261202_v4",
+  "updatedAt": "2026-12-02T16:30:00.000Z",
+  "description": "Semua scan absen wajib dalam radius gudang (termasuk akun Scanner & Barcode Gun); di luar radius muncul notifikasi Di Luar Jangkauan. Notifikasi scan tampil 3 detik dan bisa ditutup."
 }

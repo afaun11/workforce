@@ -79,7 +79,7 @@ after(async () => {
   if (closeDb) await closeDb();
 });
 
-const scan = (o) => processScan({ actor: scanner, warehouse: 'MBI', method: 'camera', gps: null, hardware: true, ...o });
+const scan = (o) => processScan({ actor: scanner, warehouse: 'MBI', method: 'camera', gps: INSIDE, hardware: true, ...o });
 
 test('pencocokan kartu: NIK, spasi, pipe, JSON, URL, nama, akhiran unik', (t) => {
   if (skip) return t.skip('PostgreSQL dev tidak menyala');
@@ -169,27 +169,34 @@ test('absen pulang cepat yang dikonfirmasi langsung tersimpan', async (t) => {
   assert.match(out.subtitle, /durasi kerja 1 jam 30 mnt/);
 });
 
-test('GPS: kamera akun scanner tanpa GPS; coordinator wajib dalam radius 30 m (ketat, tanpa +10 m)', async (t) => {
+test('GPS: SEMUA scan wajib dalam radius 30 m (scanner pos, coordinator, admin) — di luar = "Di Luar Jangkauan"', async (t) => {
   if (skip) return t.skip();
-  assert.equal((await scan({ code: 'MBI26-002', type: 'check_in', now: wib('2026-11-16T07:00:00') })).kind, 'success');
-  const noGps = await processScan({ actor: coord, warehouse: 'MBI', method: 'camera', gps: null, code: 'MBI26-010', type: 'check_in' });
-  assert.equal(noGps.title, 'Di Luar Radius Gudang');
-  const far = await processScan({ actor: coord, warehouse: 'MBI', method: 'camera', gps: OUTSIDE, code: 'MBI26-010', type: 'check_in' });
-  assert.match(far.subtitle, /Batas toleransi maksimal: 30 meter/);
+  const noGps = await scan({ gps: null, code: 'MBI26-002', type: 'check_in' });
+  assert.equal(noGps.title, 'Lokasi GPS Tidak Terbaca');
+  assert.equal(noGps.gpsFailed, true);
+  const scannerFar = await scan({ gps: OUTSIDE, code: 'MBI26-002', type: 'check_in' });
+  assert.equal(scannerFar.kind, 'error');
+  assert.equal(scannerFar.title, 'Di Luar Jangkauan');
+  assert.match(scannerFar.subtitle, /batas radius 30 meter/);
+  assert.equal(scannerFar.name, 'RIZKI ELIYANSYAH'); // notifikasi menyebut kartu siapa
+  const adminFar = await processScan({ actor: { id: 'adm', nik: 'ADM001', role: 'admin', warehouse: 'MBI' }, warehouse: 'MBI', method: 'camera', gps: OUTSIDE, code: 'MBI26-002', type: 'check_in' });
+  assert.equal(adminFar.title, 'Di Luar Jangkauan');
   const edge = await processScan({ actor: coord, warehouse: 'MBI', method: 'camera', gps: EDGE, code: 'MBI26-010', type: 'check_in' });
-  assert.equal(edge.title, 'Di Luar Radius Gudang');
+  assert.equal(edge.title, 'Di Luar Jangkauan');
+  assert.equal(await db('attendance').count({ n: '*' }).first().then((r) => Number(r.n)), 0); // tidak ada yang tersimpan
+  assert.equal((await scan({ code: 'MBI26-002', type: 'check_in', now: wib('2026-11-16T07:00:00') })).kind, 'success');
   const near = await processScan({ actor: coord, warehouse: 'MBI', method: 'camera', gps: INSIDE, code: 'MBI26-010', type: 'check_in', now: wib('2026-11-16T07:40:00') });
   assert.equal(near.kind, 'success');
 });
 
-test('PDA / barcode gun: ketik manual ditolak; alat fisik = mode instan tanpa GPS', async (t) => {
+test('PDA / barcode gun: ketik manual ditolak; alat fisik tetap wajib dalam radius', async (t) => {
   if (skip) return t.skip();
   const manual = await scan({ method: 'gun', hardware: false, code: 'MBI26-002', type: 'check_in' });
   assert.equal(manual.title, 'Pengetikan Manual Ditolak!');
+  const far = await scan({ method: 'gun', hardware: true, gps: OUTSIDE, code: 'MBI26-002', type: 'check_in' });
+  assert.equal(far.title, 'Di Luar Jangkauan');
   const ok = await scan({ method: 'gun', hardware: true, code: 'MBI26-002', type: 'check_in', now: wib('2026-11-16T08:45:00') });
   assert.equal(ok.kind, 'success');
-  const coordGun = await processScan({ actor: coord, warehouse: 'MBI', method: 'gun', hardware: true, gps: null, code: 'MBI26-010', type: 'check_in', now: wib('2026-11-16T08:46:00') });
-  assert.equal(coordGun.kind, 'success');
 });
 
 test('riwayat hari ini: masuk/pulang hari ini + shift berjalan < 18 jam, terbaru di atas', async (t) => {
@@ -206,7 +213,9 @@ test('API: scanner boleh scan via HTTP; akun wajib-ganti-password ditolak; valid
   if (skip) return t.skip();
   const post = (p, body, token) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
   const sc = await (await post('/api/auth/scanner-login', { warehouse: 'MBI' })).json();
-  const r = await post('/api/attendance/scan', { code: 'MBI26-002', type: 'check_in', method: 'camera' }, sc.token);
+  const far = await (await post('/api/attendance/scan', { code: 'MBI26-002', type: 'check_in', method: 'camera', gps: OUTSIDE }, sc.token)).json();
+  assert.equal(far.result.title, 'Di Luar Jangkauan');
+  const r = await post('/api/attendance/scan', { code: 'MBI26-002', type: 'check_in', method: 'camera', gps: INSIDE }, sc.token);
   assert.equal(r.status, 200);
   assert.equal((await r.json()).result.kind, 'success');
   const today = await (await fetch(`${base}/api/attendance/today`, { headers: { Authorization: `Bearer ${sc.token}` } })).json();
@@ -216,6 +225,6 @@ test('API: scanner boleh scan via HTTP; akun wajib-ganti-password ditolak; valid
   assert.equal((await post('/api/attendance/scan', { code: 'X', type: 'check_in', method: 'camera' })).status, 401);
   const mc = await (await post('/api/auth/login', { warehouse: 'MBI', identifier: 'MBI26-011', password: DEFAULT_PW })).json();
   assert.equal(mc.mustChangePassword, true);
-  const blocked = await post('/api/attendance/scan', { code: 'MBI26-010', type: 'check_in', method: 'camera' }, mc.token);
+  const blocked = await post('/api/attendance/scan', { code: 'MBI26-010', type: 'check_in', method: 'camera', gps: INSIDE }, mc.token);
   assert.equal(blocked.status, 403);
 });

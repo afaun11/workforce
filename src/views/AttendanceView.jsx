@@ -153,8 +153,8 @@ export default function AttendanceView({ session }) {
   }, [method]);
 
   const submitScan = useCallback(async (code, scanMethod, hardware) => {
-    // Gun dari alat fisik / akun Scanner / Admin = mode instan tanpa GPS (kode live 1 Des 2026)
-    const needGps = config.gpsRequired?.[scanMethod] !== false && !(scanMethod === 'gun' && hardware);
+    // Semua scan wajib dalam radius gudang (owner 2 Des 2026) — server yang memutuskan, HP hanya mengirim posisi.
+    const needGps = config.gpsRequired?.[scanMethod] !== false;
     if (scanMethod === 'camera') setCamMsg(needGps ? `Memverifikasi radius GPS HP (maksimal ${config.radius}m)...` : 'Memproses absensi...');
     let gps = null;
     if (needGps) {
@@ -184,7 +184,7 @@ export default function AttendanceView({ session }) {
       }
       res = await send({ confirmEarly: true });
     }
-    if (res.title === 'Di Luar Radius Gudang') clearGpsCache();
+    if (res.gpsFailed) clearGpsCache();
     setToast({ ...res, seq: Date.now() });
     playAttendanceSound(res.kind === 'success', res.voice);
     if (res.kind === 'success') {
@@ -201,7 +201,7 @@ export default function AttendanceView({ session }) {
       if (historyOpen) loadRecords();
       return { wait: 1200, res };
     }
-    if (scanMethod === 'camera' && res.title === 'Di Luar Radius Gudang') setCamMsg(`Verifikasi GPS gagal (di luar radius ${config.radius}m).`);
+    if (scanMethod === 'camera' && res.gpsFailed) setCamMsg(res.title === 'Di Luar Jangkauan' ? `Di luar jangkauan (radius ${config.radius} m) — absen tidak tersimpan.` : 'GPS tidak terbaca — aktifkan lokasi HP.');
     return { wait: res.kind === 'warning' ? 2000 : 2500, res };
   }, [config, warehouse, historyOpen, loadRecords, askEarlyCheckout]);
 
@@ -358,7 +358,7 @@ export default function AttendanceView({ session }) {
     gunLastRef.current = { code: value, time: now };
     const { res } = await submitScan(value, 'gun', hardware);
     // Jeda kunci input sama dengan aplikasi lama: 600 ms setelah tolak ketik manual, 800 ms setelah gagal GPS, 40 ms normal
-    const hold = res.title === 'Pengetikan Manual Ditolak!' ? 600 : res.title === 'Di Luar Radius Gudang' ? 800 : 40;
+    const hold = res.title === 'Pengetikan Manual Ditolak!' ? 600 : res.gpsFailed ? 800 : 40;
     setTimeout(() => {
       gunBusyRef.current = false;
       gunInputRef.current?.focus();
