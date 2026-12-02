@@ -1,5 +1,5 @@
 {
-  "version": "20261202_v4",
-  "updatedAt": "2026-12-02T16:30:00.000Z",
-  "description": "Semua scan absen wajib dalam radius gudang (termasuk akun Scanner & Barcode Gun); di luar radius muncul notifikasi Di Luar Jangkauan. Notifikasi scan tampil 3 detik dan bisa ditutup."
+  "version": "20261202_v5",
+  "updatedAt": "2026-12-02T19:30:00.000Z",
+  "description": "Mode Scanner External (PDA / Barcode Gun): kolom scan hanya menerima input dari alat scanner. Ketik manual dan tempel diblokir, keyboard layar tidak muncul di HP/PDA."
 }

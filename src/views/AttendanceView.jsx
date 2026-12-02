@@ -44,20 +44,14 @@ const isLikelyBarcode = (v) => {
   return /^(MBI|MAI)\d{2}-\d{3,4}$/i.test(t) || t.includes('|') || /^(ADM|SPV)\d+/i.test(t) || /^ADM-MAI$/i.test(t) || /^ABSEN-/i.test(t);
 };
 
-/** checkIsHardwareScanner(): input dari alat scanner fisik (PDA / barcode gun) vs ketikan jari. */
-function isHardwareInput(text, entries, pasted) {
-  if (!text || text.length < 3 || pasted) return false;
-  const n = entries.length;
-  if (!n) return false;
-  if (n <= 3 && text.length >= 4) {
-    const dur = n > 1 ? entries[n - 1].time - entries[0].time : 0;
-    if (dur < 300) return true;
-  }
-  const total = entries[n - 1].time - entries[0].time;
-  const avgGap = n > 1 ? total / (n - 1) : 0;
-  if (text.length >= 4 && avgGap <= 90 && total <= n * 95 + 200) return true;
-  return isLikelyBarcode(text) && (n <= 4 || avgGap <= 180 || total < 800);
-}
+// Mode PDA / Barcode Gun: kolom TIDAK PERNAH menerima karakter. Setiap tombol dicegat (keydown/beforeinput) dan
+// dikumpulkan di memori; hanya rentetan cepat khas alat scanner (PDA Seuic/Urovo/Zebra, barcode gun USB/Bluetooth:
+// < ~30 ms per huruf, atau satu string sekaligus pada mode "isi langsung") yang dikirim. Ketikan jari tidak tampil.
+const MANUAL_GAP_MS = 80; // jeda antar-huruf lebih lama dari ini = ketikan jari -> buffer dibuang
+const SCANNER_AVG_MS = 50; // rata-rata jeda satu kode dari alat scanner
+const GUN_MIN_LEN = 4;
+const GUN_MSG_TYPE = 'Ketik manual tidak diizinkan. Gunakan alat scanner PDA / Barcode Gun.';
+const GUN_MSG_PASTE = 'Tempel teks tidak diizinkan. Gunakan alat scanner PDA / Barcode Gun.';
 
 export default function AttendanceView({ session }) {
   const warehouse = session.warehouse;
@@ -83,11 +77,12 @@ export default function AttendanceView({ session }) {
   const lastCodeRef = useRef({ code: '', time: 0 });
   const typeRef = useRef(type);
   const gunInputRef = useRef(null);
-  const gunEntriesRef = useRef([]);
-  const gunPasteRef = useRef(false);
+  const gunBufRef = useRef({ text: '', first: 0, last: 0, batch: false });
   const gunTimerRef = useRef(null);
   const gunBusyRef = useRef(false);
   const gunLastRef = useRef({ code: '', time: 0 });
+  const gunWarnTimerRef = useRef(null);
+  const [gunWarn, setGunWarn] = useState('');
   const resetTimerRef = useRef(null);
   const [refreshTick, setRefreshTick] = useState(0);
   useEffect(() => {
@@ -333,71 +328,118 @@ export default function AttendanceView({ session }) {
 
   // ---- Mode PDA / Barcode Gun ----
   const resetGunTracker = () => {
-    gunEntriesRef.current = [];
-    gunPasteRef.current = false;
+    gunBufRef.current = { text: '', first: 0, last: 0, batch: false };
     clearTimeout(gunTimerRef.current);
   };
+  const warnGun = (msg = GUN_MSG_TYPE) => {
+    setGunWarn(msg);
+    clearTimeout(gunWarnTimerRef.current);
+    gunWarnTimerRef.current = setTimeout(() => setGunWarn(''), 2500);
+  };
 
-  const submitGun = async () => {
-    if (gunBusyRef.current) return;
-    const input = gunInputRef.current;
-    const value = (input?.value || '').trim();
-    if (!value) return;
+  const submitGun = async (value) => {
     const now = performance.now();
-    if (value === gunLastRef.current.code && now - gunLastRef.current.time < 1500) {
-      input.value = '';
-      resetGunTracker();
-      return;
-    }
+    if (value === gunLastRef.current.code && now - gunLastRef.current.time < 1500) return;
     gunBusyRef.current = true;
-    clearTimeout(gunTimerRef.current);
     unlockAudio();
-    const hardware = isHardwareInput(value, gunEntriesRef.current, gunPasteRef.current);
-    input.value = '';
-    resetGunTracker();
     gunLastRef.current = { code: value, time: now };
-    const { res } = await submitScan(value, 'gun', hardware);
-    // Jeda kunci input sama dengan aplikasi lama: 600 ms setelah tolak ketik manual, 800 ms setelah gagal GPS, 40 ms normal
-    const hold = res.title === 'Pengetikan Manual Ditolak!' ? 600 : res.gpsFailed ? 800 : 40;
+    const { res } = await submitScan(value, 'gun', true);
+    // Jeda kunci input sama dengan aplikasi lama: 800 ms setelah gagal GPS, 40 ms normal
+    const hold = res.gpsFailed ? 800 : 40;
     setTimeout(() => {
       gunBusyRef.current = false;
       gunInputRef.current?.focus();
     }, hold);
   };
 
-  const onGunInput = (e) => {
-    if (earlyOpenRef.current) {
-      e.target.value = '';
-      resetGunTracker();
-      return;
-    }
-    unlockAudio();
-    const value = (e.target.value || '').trim();
-    if (!value) {
-      resetGunTracker();
-      return;
-    }
-    gunEntriesRef.current.push({ time: performance.now(), len: value.length });
+  // Akhir satu rentetan (Enter dari alat, atau jeda singkat): kirim bila pola alat scanner, selain itu buang diam-diam.
+  const finishGun = () => {
     clearTimeout(gunTimerRef.current);
-    const complete = isLikelyBarcode(value);
-    const batchPda = gunEntriesRef.current.length <= 2 && value.length >= 6;
-    const delay = complete && value.length >= 7 ? 20 : batchPda ? 25 : 120;
-    if (value.length >= 4) gunTimerRef.current = setTimeout(submitGun, delay);
-  };
-  const onGunKeyDown = (e) => {
-    if (earlyOpenRef.current) {
-      if (e.key === 'Enter') e.preventDefault();
+    if (gunBusyRef.current) {
+      if (gunBufRef.current.text) gunTimerRef.current = setTimeout(finishGun, 100);
       return;
     }
-    unlockAudio();
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')) gunPasteRef.current = true;
-    if (e.key === 'Backspace' || e.key === 'Delete') gunEntriesRef.current.push({ time: performance.now() + 1000, len: 0 });
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      clearTimeout(gunTimerRef.current);
-      submitGun();
+    const { text, first, last, batch } = gunBufRef.current;
+    resetGunTracker();
+    const value = text.trim();
+    if (!value) return;
+    const avg = value.length > 1 ? (last - first) / (value.length - 1) : 0;
+    if (value.length < GUN_MIN_LEN || (!batch && avg > SCANNER_AVG_MS)) {
+      warnGun();
+      return;
     }
+    submitGun(value);
   };
+
+  // ts = event.timeStamp (saat tombol benar-benar diterima browser), tidak terpengaruh render yang lambat
+  const feedGun = (chars, ts) => {
+    if (earlyOpenRef.current || !chars) return;
+    unlockAudio();
+    const t = ts || performance.now();
+    const buf = gunBufRef.current;
+    // Huruf berikutnya datang dengan ritme jari -> buang yang sudah terkumpul
+    if (buf.text && t - buf.last > MANUAL_GAP_MS) {
+      buf.text = '';
+      buf.batch = false;
+    }
+    if (!buf.text) buf.first = t;
+    buf.text += chars;
+    buf.last = t;
+    if (chars.length >= 3) buf.batch = true;
+    clearTimeout(gunTimerRef.current);
+    const value = buf.text.trim();
+    const delay = buf.batch ? 25 : isLikelyBarcode(value) && value.length >= 7 ? 20 : 120;
+    gunTimerRef.current = setTimeout(finishGun, delay);
+  };
+
+  const onGunKeyDown = (e) => {
+    if (e.key === 'Tab' || e.key === 'Escape') return;
+    // Android keyboard layar / IME (key "Unidentified", keyCode 229) -> ditangani di beforeinput
+    if (e.key === 'Unidentified' || e.key === 'Process' || e.keyCode === 229) return;
+    e.preventDefault();
+    if (earlyOpenRef.current) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      if (e.key === 'v' || e.key === 'V') warnGun(GUN_MSG_PASTE);
+      return;
+    }
+    if (e.key === 'Enter') finishGun();
+    else if (e.key.length === 1) feedGun(e.key, e.timeStamp);
+  };
+
+  // beforeinput/input native: cegah SEMUA penyisipan teks ke kolom (mode PDA "isi langsung", keyboard layar, tempel).
+  // Lewat ref supaya listener selalu memakai fungsi render terbaru (config/sesi terkini).
+  const gunFnRef = useRef(null);
+  useEffect(() => {
+    gunFnRef.current = { feedGun, finishGun, warnGun };
+  });
+  useEffect(() => {
+    if (method !== 'gun') return undefined;
+    const el = gunInputRef.current;
+    if (!el) return undefined;
+    const onBeforeInput = (e) => {
+      e.preventDefault();
+      const it = e.inputType || '';
+      if (/^insertFrom(Paste|Drop|Yank)/.test(it)) gunFnRef.current.warnGun(GUN_MSG_PASTE);
+      else if (it === 'insertLineBreak' || it === 'insertParagraph') gunFnRef.current.finishGun();
+      else if (/^insert(Text|ReplacementText|CompositionText)$/.test(it)) gunFnRef.current.feedGun(e.data || '', e.timeStamp);
+    };
+    // Jaring pengaman (komposisi IME tidak bisa dibatalkan): kolom selalu dikosongkan lagi
+    const onInput = () => {
+      if (el.value) el.value = '';
+    };
+    const block = (e) => {
+      e.preventDefault();
+      if (e.type === 'paste' || e.type === 'drop') gunFnRef.current.warnGun(GUN_MSG_PASTE);
+    };
+    el.addEventListener('beforeinput', onBeforeInput);
+    el.addEventListener('input', onInput);
+    for (const t of ['paste', 'drop', 'cut', 'contextmenu']) el.addEventListener(t, block);
+    return () => {
+      el.removeEventListener('beforeinput', onBeforeInput);
+      el.removeEventListener('input', onInput);
+      for (const t of ['paste', 'drop', 'cut', 'contextmenu']) el.removeEventListener(t, block);
+    };
+  }, [method]);
 
   const switchMethod = (m) => {
     setMethod(m);
@@ -570,7 +612,7 @@ export default function AttendanceView({ session }) {
               <h3 className="font-extrabold text-base text-slate-900 tracking-tight">Scanner Barcode External</h3>
               <p className="text-xs text-slate-500 max-w-xs mx-auto">Arahkan pemindai ke Barcode ID Card. Presensi otomatis tercatat secara instan.</p>
             </div>
-            <form onSubmit={(e) => { e.preventDefault(); clearTimeout(gunTimerRef.current); submitGun(); }} className="w-full max-w-sm space-y-3 pt-1">
+            <form onSubmit={(e) => { e.preventDefault(); finishGun(); }} className="w-full max-w-sm space-y-3 pt-1">
               <div className="relative group">
                 <input
                   ref={gunInputRef}
@@ -578,9 +620,10 @@ export default function AttendanceView({ session }) {
                   id="external-barcode-input"
                   aria-label="Input barcode dari alat scanner"
                   onKeyDown={onGunKeyDown}
-                  onInput={onGunInput}
                   onFocus={resetGunTracker}
-                  onPaste={() => { gunPasteRef.current = true; }}
+                  inputMode="none"
+                  autoCorrect="off"
+                  autoCapitalize="off"
                   placeholder="Menunggu scan barcode..."
                   className="w-full px-4 py-3.5 bg-slate-900 text-slate-100 font-mono font-bold text-center rounded-2xl border-2 border-slate-400 focus:border-slate-700 focus:outline-none focus:ring-4 focus:ring-slate-300/20 text-sm tracking-widest placeholder:text-slate-500 shadow-inner transition-all"
                   autoComplete="off"
@@ -595,7 +638,11 @@ export default function AttendanceView({ session }) {
                 </span>
                 <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 shadow-2xs">Hardware Scanner Only</span>
               </div>
-              <p className="text-[11px] text-slate-400 font-medium">Bebas tekan Enter • Cukup tembak barcode kartu secara berurutan</p>
+              {gunWarn ? (
+                <p id="gun-manual-warning" role="alert" className="text-[11px] text-rose-600 font-bold">{gunWarn}</p>
+              ) : (
+                <p className="text-[11px] text-slate-400 font-medium">Bebas tekan Enter • Cukup tembak barcode kartu secara berurutan</p>
+              )}
             </form>
           </div>
         )}
