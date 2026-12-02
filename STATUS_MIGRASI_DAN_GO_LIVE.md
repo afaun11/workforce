@@ -259,13 +259,18 @@ Perbedaan yang disengaja:
   Laporan (`GET /api/backup/rekap?scope=CURRENT|ALL|MBI|MAI`); **Ekspor Cadangan Database (.json)** khusus Admin
   (`GET /api/backup/export`, tanpa `password_hash`, tanpa sesi). Hanya unduh — **impor .json sengaja tidak ada**.
   Gudang dibatasi `requestWarehouse`/`allowedWarehouses`; setiap ekspor dicatat `securityLog`.
+- **Titik & radius GPS lewat peta** (2 Des 2026, keputusan owner: titik tidak lagi dikunci): tombol "Pilih di Peta" di kartu
+  GPS (menu Kartu ID) — Leaflet (npm, dimuat lazy) + tile OpenStreetMap (CSP `img-src https://tile.openstreetmap.org`);
+  ketuk/geser pin, "Lokasi Saya", tempel koordinat / link Google Maps, radius 10–1000 m. `PUT /api/warehouses/current/location`
+  (izin `perm_sys_gps_edit`, gudang via `requestWarehouse`, koordinat harus di wilayah Indonesia). "Daftarkan GPS" = posisi HP
+  jadi titik baru; "Input Manual" kini bisa ubah lat/lng; "Cek Jarak GPS" tanpa +10 m (sama dengan server).
 - **Tidak dipindahkan:** kirim scan/cuti/lembur ke Google Sheets lewat Apps Script dan tarik "RECORD ABSEN" — keputusan
   owner 15 Nov masih berlaku (menunggu keputusan bila tim masih butuh Sheet; usulan: satu arah dari server).
 - Database dev sekarang **Supabase** (project baru, Session pooler, TLS terverifikasi `PG_SSL`/`PG_SSL_CA`), skema
   `001` + `002_supabase_lockdown.sql`, data impor dari project lama v2 (195 karyawan, 5.513 presensi, 17 cuti, 20 lembur).
   Aplikasi live di Vercel **masih menulis ke project v2** — ulangi export + import `--replace` di hari peralihan.
 - `npm run dev` kini **HTTPS** (sertifikat self-signed, `@vitejs/plugin-basic-ssl`); `DEV_HTTP=1` untuk HTTP.
-- 67/67 tes backend (skrip tes kini `"test/*.test.js"`, jalan juga di Node 22 / macOS).
+- 68/68 tes backend (skrip tes kini `"test/*.test.js"`, jalan juga di Node 22 / macOS).
 
 ## Sisa untuk owner / Tech
 

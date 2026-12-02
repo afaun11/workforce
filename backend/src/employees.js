@@ -448,12 +448,39 @@ export async function importEmployees(warehouse, body) {
 
 // ---- GPS gudang ----------------------------------------------------------------------------------------
 export const GPS_RADIUS_OPTIONS = [15, 30, 50, 75, 100, 150, 200, 300, 500];
+export const GPS_RADIUS_MIN = 10;
+export const GPS_RADIUS_MAX = 1000;
+// Batas kasar wilayah Indonesia — menolak salah ketik / lintang-bujur tertukar.
+const ID_BOUNDS = { latMin: -11.5, latMax: 6.5, lngMin: 94, lngMax: 141.5 };
 
-/** changeWarehouseGPSRadius(): titik koordinat dikunci (aplikasi lama), yang diubah hanya radius. */
+function radiusOf(v) {
+  const r = Number(v);
+  if (!Number.isInteger(r) || r < GPS_RADIUS_MIN || r > GPS_RADIUS_MAX) {
+    throw new HttpError(400, `Radius harus bilangan bulat ${GPS_RADIUS_MIN}–${GPS_RADIUS_MAX} meter`);
+  }
+  return r;
+}
+function coordOf(v, label, min, max) {
+  const n = typeof v === 'string' ? Number(v.trim()) : v;
+  if (typeof n !== 'number' || !Number.isFinite(n)) throw new HttpError(400, `${label} tidak valid`);
+  if (n < min || n > max) throw new HttpError(400, `${label} di luar wilayah Indonesia — periksa lagi titiknya (lintang/bujur tertukar?)`);
+  return Math.round(n * 1e7) / 1e7;
+}
+
+/** Ubah radius saja (pilihan cepat di kartu GPS). */
 export async function setWarehouseRadius(warehouse, radius, actorName) {
-  const r = Number(radius);
-  if (!GPS_RADIUS_OPTIONS.includes(r)) throw new HttpError(400, 'Pilihan radius tidak valid');
+  const r = radiusOf(radius);
   if (!WAREHOUSES.includes(warehouse)) throw new HttpError(400, 'Gudang tidak valid');
   await getDb()('warehouses').where({ code: warehouse }).update({ radius_m: r, updated_by: actorName, updated_at: new Date().toISOString() });
+  return getDb()('warehouses').where({ code: warehouse }).first();
+}
+
+/** Ubah titik (dari peta / input manual) + radius sekaligus. Owner 2 Des 2026: titik tidak lagi dikunci. */
+export async function setWarehouseLocation(warehouse, body, actorName) {
+  if (!WAREHOUSES.includes(warehouse)) throw new HttpError(400, 'Gudang tidak valid');
+  const lat = coordOf(body?.lat, 'Latitude', ID_BOUNDS.latMin, ID_BOUNDS.latMax);
+  const lng = coordOf(body?.lng, 'Longitude', ID_BOUNDS.lngMin, ID_BOUNDS.lngMax);
+  const r = radiusOf(body?.radius);
+  await getDb()('warehouses').where({ code: warehouse }).update({ lat, lng, radius_m: r, updated_by: actorName, updated_at: new Date().toISOString() });
   return getDb()('warehouses').where({ code: warehouse }).first();
 }

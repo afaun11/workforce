@@ -11,7 +11,7 @@ import {
   scannerLogin, switchWarehouse,
 } from './auth.js';
 import {
-  addEmployee, deleteAllEmployees, deleteEmployees, importEmployees, listEmployees, parseEmployeeBody, setStatus, setWarehouseRadius,
+  addEmployee, deleteAllEmployees, deleteEmployees, importEmployees, listEmployees, parseEmployeeBody, setStatus, setWarehouseLocation, setWarehouseRadius,
   nextNik, updateEmployee,
 } from './employees.js';
 import { allowedWarehouses, isAdmin } from './permissions.js';
@@ -153,6 +153,12 @@ export function mountApi(app) {
     const warehouse = requestWarehouse(req);
     const wh = await setWarehouseRadius(warehouse, req.body?.radius, req.rawUser.name);
     securityLog('gps_radius_changed', req, { warehouse, radius: wh.radius_m });
+    return { ok: true, warehouse: { code: wh.code, name: wh.name, lat: wh.lat, lng: wh.lng, radius: wh.radius_m, canEdit: true } };
+  }));
+  api.put('/warehouses/current/location', ...staff, requireCapability('perm_sys_gps_edit'), handle(async (req) => {
+    const warehouse = requestWarehouse(req);
+    const wh = await setWarehouseLocation(warehouse, req.body, req.rawUser.name);
+    securityLog('gps_location_changed', req, { warehouse, radius: wh.radius_m });
     return { ok: true, warehouse: { code: wh.code, name: wh.name, lat: wh.lat, lng: wh.lng, radius: wh.radius_m, canEdit: true } };
   }));
 

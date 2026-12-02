@@ -182,14 +182,40 @@ test('izin: coordinator bawaan boleh lihat, tidak boleh tambah/hapus/impor; scan
   assert.equal((await call('GET', '/api/employees', undefined, sc)).status, 403);
 });
 
-test('radius GPS: hanya pilihan resmi, titik koordinat tidak berubah, coordinator bawaan ditolak', async (t) => {
+test('radius GPS: 10–1000 m, titik tidak berubah saat ganti radius, coordinator bawaan ditolak', async (t) => {
   if (skip) return t.skip();
   const token = await loginAs('ADM001', SAMPLE.admin);
   const r = await call('PUT', '/api/warehouses/current/radius', { radius: 100 }, token);
   assert.equal(r.status, 200);
   assert.equal(r.body.warehouse.radius, 100);
   assert.equal(r.body.warehouse.lat, -6.263295);
-  assert.equal((await call('PUT', '/api/warehouses/current/radius', { radius: 37 }, token)).status, 400);
+  assert.equal((await call('PUT', '/api/warehouses/current/radius', { radius: 37 }, token)).body.warehouse.radius, 37);
+  for (const bad of [5, 1001, 30.5, 'abc', null]) {
+    assert.equal((await call('PUT', '/api/warehouses/current/radius', { radius: bad }, token)).status, 400, String(bad));
+  }
   const coord = await loginAs('MBI26-006', SAMPLE.coord);
   assert.equal((await call('PUT', '/api/warehouses/current/radius', { radius: 50 }, coord)).status, 403);
+});
+
+test('titik GPS dari peta: simpan lat/lng + radius, validasi wilayah Indonesia, hanya pemegang izin GPS', async (t) => {
+  if (skip) return t.skip();
+  const token = await loginAs('ADM001', SAMPLE.admin);
+  const ok = await call('PUT', '/api/warehouses/current/location', { lat: -6.2641234567, lng: '106.8765432', radius: 45 }, token);
+  assert.equal(ok.status, 200);
+  assert.deepEqual([ok.body.warehouse.lat, ok.body.warehouse.lng, ok.body.warehouse.radius], [-6.2641235, 106.8765432, 45]);
+  const row = await db('warehouses').where({ code: 'MBI' }).first();
+  assert.deepEqual([row.lat, row.lng, row.radius_m], [-6.2641235, 106.8765432, 45]);
+  const bad = [
+    { lat: 106.87, lng: -6.26, radius: 30 }, // tertukar
+    { lat: 48.85, lng: 2.35, radius: 30 }, // luar Indonesia
+    { lat: 'x', lng: 106.8, radius: 30 },
+    { lat: -6.26, lng: 106.8, radius: 2000 },
+    { lng: 106.8, radius: 30 },
+  ];
+  for (const b of bad) assert.equal((await call('PUT', '/api/warehouses/current/location', b, token)).status, 400, JSON.stringify(b));
+  const after = await db('warehouses').where({ code: 'MBI' }).first();
+  assert.equal(after.lat, -6.2641235); // tidak berubah oleh permintaan yang ditolak
+  const coord = await loginAs('MBI26-006', SAMPLE.coord);
+  assert.equal((await call('PUT', '/api/warehouses/current/location', { lat: -6.2, lng: 106.8, radius: 30 }, coord)).status, 403);
+  assert.equal((await call('PUT', '/api/warehouses/current/location', { lat: -6.2, lng: 106.8, radius: 30 })).status, 401);
 });

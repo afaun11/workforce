@@ -16,6 +16,7 @@
     "@fontsource/plus-jakarta-sans": "^5.2.8",
     "html5-qrcode": "2.3.8",
     "jszip": "3.10.1",
+    "leaflet": "1.9.4",
     "lucide-react": "^1.17.0",
     "qrcode": "1.5.4",
     "react": "^19.2.6",

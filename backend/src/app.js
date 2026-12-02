@@ -16,7 +16,7 @@ const FRONTEND_CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://tile.openstreetmap.org", // tile peta pemilih titik GPS (Leaflet)
   "font-src 'self' data:",
   "media-src 'self' data: blob:",
   "connect-src 'self'",

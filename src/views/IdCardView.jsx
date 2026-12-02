@@ -2,8 +2,8 @@
 // #manual-gps-modal). Perilaku: populateDropdownEmployees(), renderSelectedIDCard(), downloadIDCardImage(),
 // printCard('idcard'), openAllIDCardsA4Modal(), downloadAllIndividualCardsZIP(), downloadAllIndividualCardsSequentially(),
 // printAllIDCardsA4(), changeWarehouseGPSRadius(), checkLiveGPSDistance(), calibrateCurrentWarehouseGPS(),
-// openManualGPSModal(). Titik GPS gudang dikunci (sama dengan aplikasi lama) — yang bisa diubah hanya radius.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+// openManualGPSModal(). Sejak 2 Des 2026 titik GPS bisa diubah (peta / input manual / lokasi HP) — server memvalidasi.
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, MapPin, X } from 'lucide-react';
 import JSZip from 'jszip';
@@ -13,6 +13,9 @@ import { cardFileName, downloadHref, generateIDCardCanvas, qrDataUrl } from '../
 import { IdCardExport, IdCardPreview, IdCardPrint } from '../components/idcard/IdCards.jsx';
 import EmployeeFormModal from '../components/employees/EmployeeFormModal.jsx';
 import BodyPortal from '../components/BodyPortal.jsx';
+
+const MapPickerModal = lazy(() => import('../components/gps/MapPickerModal.jsx')); // Leaflet hanya dimuat saat dibuka
+const OFFICIAL_POINT = { MBI: { lat: -6.263295, lng: 106.877066 }, MAI: { lat: -6.217808, lng: 106.889398 } };
 
 const RADIUS = [[15, 'Ultra Ketat'], [30, 'Ketat'], [50, 'Sedang'], [75, 'Luas'], [100, 'Rekomendasi Pabrik'], [150, 'Area Kompleks'], [200, 'Area Sangat Luas'], [300, 'Kawasan Industri'], [500, 'Bebas Halangan']];
 const BTN_DARK = 'h-9 px-4 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs inline-flex items-center';
@@ -50,6 +53,7 @@ export default function IdCardView({ session, initialNik }) {
   const [nik, setNik] = useState(initialNik || '');
   const [wh, setWh] = useState(null);
   const [gpsModal, setGpsModal] = useState(false);
+  const [mapModal, setMapModal] = useState(false);
   const [allModal, setAllModal] = useState(false);
   const [allTab, setAllTab] = useState('individual');
   const [search, setSearch] = useState('');
@@ -135,6 +139,17 @@ export default function IdCardView({ session, initialNik }) {
       return null;
     }
   };
+  const saveLocation = async (body) => {
+    try {
+      const d = await api('/api/warehouses/current/location', { method: 'PUT', body });
+      setWh(d.warehouse);
+      return d.warehouse;
+    } catch (err) {
+      window.alert(err.message);
+      return null;
+    }
+  };
+  const savedMsg = (w) => `✅ Titik & radius GPS Gudang ${warehouse} berhasil disimpan!\n\n• Titik: ${Number(w.lat).toFixed(6)}, ${Number(w.lng).toFixed(6)}\n• Radius: ${w.radius} Meter\n• Seluruh HP Scanner langsung memakai pengaturan baru.`;
   const onRadius = async (value) => {
     const w = await saveRadius(value);
     if (w) window.alert(`✅ Jarak radius validasi GPS Gudang ${warehouse} berhasil diubah menjadi ${w.radius} Meter.\n\n• Batas toleransi presensi staf di Gudang ${warehouse} kini maksimal ${w.radius} Meter.\n• Seluruh perangkat HP Scanner otomatis memakai radius baru.`);
@@ -144,8 +159,9 @@ export default function IdCardView({ session, initialNik }) {
       const pos = await getPosition();
       const { latitude: lat, longitude: lng } = pos.coords;
       const dist = distanceMeters(lat, lng, wh.lat, wh.lng);
-      const max = wh.radius + 10;
-      let msg = `📍 HASIL PENGECEKAN JARAK GPS:\n\n• Titik Lokasi HP Anda: ${lat.toFixed(6)}, ${lng.toFixed(6)}\n• Titik Gudang ${warehouse}: ${wh.lat.toFixed(6)}, ${wh.lng.toFixed(6)}\n• Batas Radius Resmi: ${wh.radius} Meter\n• Toleransi Jarak Tambahan: +10 Meter (Batas Maksimal: ${max} Meter)\n• Jarak Fisik ke Gudang: ${dist} meter\n\n`;
+      const acc = Math.round(pos.coords.accuracy || 0);
+      const max = wh.radius; // sama dengan server: radius ketat, tanpa toleransi tambahan
+      let msg = `📍 HASIL PENGECEKAN JARAK GPS:\n\n• Titik Lokasi HP Anda: ${lat.toFixed(6)}, ${lng.toFixed(6)}\n• Titik Gudang ${warehouse}: ${wh.lat.toFixed(6)}, ${wh.lng.toFixed(6)}\n• Batas Radius Resmi: ${wh.radius} Meter (tanpa toleransi tambahan)\n• Jarak Fisik ke Gudang: ${dist} meter (akurasi GPS HP ±${acc} m)\n\n`;
       msg += dist <= max
         ? `✅ STATUS: DALAM RADIUS (BISA SCAN ABSEN)\nPosisi Anda memenuhi syarat untuk melakukan presensi di Gudang ${warehouse}.`
         : `⛔ STATUS: DI LUAR RADIUS (LEBIH ${dist - max} METER)\nAnda berada di luar batas maksimal ${max} meter dari Gudang ${warehouse}. Silakan mendekat ke area gudang untuk melakukan scan presensi.`;
@@ -154,13 +170,17 @@ export default function IdCardView({ session, initialNik }) {
       window.alert(`Gagal membaca GPS: ${err.message}\nPastikan izin lokasi aktif di pengaturan browser HP.`);
     }
   };
-  // Aplikasi lama: titik koordinat terkunci ke titik resmi; "Daftarkan GPS" hanya menyimpan ulang radius.
+  // "Daftarkan GPS": jadikan posisi HP saat ini sebagai titik gudang (radius tetap). Lakukan di dalam gudang.
   const calibrate = async () => {
     try {
       const pos = await getPosition();
       const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+      const acc = Math.round(accuracy || 0);
       const dist = distanceMeters(lat, lng, wh.lat, wh.lng);
-      window.alert(`ℹ TITIK GPS GUDANG ${warehouse} TERKUNCI PADA TITIK RESMI\n\n• Titik resmi: ${wh.lat.toFixed(6)}, ${wh.lng.toFixed(6)}\n• Posisi HP Anda: ${lat.toFixed(6)}, ${lng.toFixed(6)} (akurasi ${Math.round(accuracy || 0)} m)\n• Jarak Anda ke titik resmi: ${dist} meter\n• Radius validasi: ${wh.radius} Meter\n\nTitik koordinat tidak diubah (sama seperti aplikasi lama). Untuk mengubah batas, ganti radius.`);
+      const warn = acc > 30 ? `\n\n⚠ Akurasi GPS HP masih ±${acc} m (kurang presisi). Sebaiknya tunggu sebentar di area terbuka lalu coba lagi, atau pakai "Pilih di Peta".` : '';
+      if (!window.confirm(`📍 DAFTARKAN POSISI HP SEBAGAI TITIK GPS GUDANG ${warehouse}?\n\n• Posisi HP Anda: ${lat.toFixed(6)}, ${lng.toFixed(6)} (akurasi ±${acc} m)\n• Titik lama: ${Number(wh.lat).toFixed(6)}, ${Number(wh.lng).toFixed(6)} (bergeser ${dist} m)\n• Radius tetap: ${wh.radius} Meter${warn}`)) return;
+      const w = await saveLocation({ lat, lng, radius: wh.radius });
+      if (w) window.alert(savedMsg(w));
     } catch (err) {
       window.alert(`Gagal membaca GPS: ${err.message}\nPastikan izin lokasi browser HP aktif.`);
     }
@@ -221,9 +241,11 @@ export default function IdCardView({ session, initialNik }) {
             <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl">
               <label htmlFor="select-gps-radius" className="text-xs font-bold text-slate-700 whitespace-nowrap">Pilih Radius:</label>
               <select id="select-gps-radius" value={String(wh.radius)} onChange={(e) => onRadius(e.target.value)} className="h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-black text-slate-800 focus:outline-none cursor-pointer">
+                {!RADIUS.some(([m]) => m === Number(wh.radius)) && <option value={String(wh.radius)}>{wh.radius} Meter (Kustom)</option>}
                 {RADIUS.map(([m, label]) => <option key={m} value={m}>{m} Meter ({label})</option>)}
               </select>
             </div>
+            <button type="button" id="btn-open-map-picker" onClick={() => setMapModal(true)} className="h-9 px-3.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 shadow-xs"><MapPin className="w-4 h-4" aria-hidden="true" /><span>Pilih di Peta</span></button>
             <button type="button" onClick={checkDistance} className="h-9 px-3.5 bg-white hover:bg-slate-50 text-slate-800 rounded-xl text-xs font-bold transition flex items-center justify-center border border-slate-300 shadow-2xs"><span>Cek Jarak GPS</span></button>
             <button type="button" onClick={calibrate} className="h-9 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition flex items-center justify-center shadow-xs"><span>Daftarkan GPS</span></button>
             <button type="button" onClick={() => setGpsModal(true)} className="h-9 px-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition border border-slate-200">Input Manual</button>
@@ -231,7 +253,12 @@ export default function IdCardView({ session, initialNik }) {
         </div>
       )}
 
-      {gpsModal && wh && <ManualGpsModal wh={wh} warehouse={warehouse} onClose={() => setGpsModal(false)} onSave={async (r) => { const w = await saveRadius(r); if (w) { setGpsModal(false); window.alert(`✅ Radius Gudang ${warehouse} berhasil disimpan!\nTitik resmi (terkunci): ${w.lat.toFixed(6)}, ${w.lng.toFixed(6)}\nRadius Validasi: ${w.radius} Meter`); } }} />}
+      {gpsModal && wh && <ManualGpsModal wh={wh} warehouse={warehouse} onClose={() => setGpsModal(false)} onSave={async (b) => { const w = await saveLocation(b); if (w) { setGpsModal(false); window.alert(savedMsg(w)); } }} />}
+      {mapModal && wh && (
+        <Suspense fallback={<BodyPortal><div className="fixed inset-0 z-50 bg-slate-900/80 flex items-center justify-center text-white text-xs font-bold">Memuat peta...</div></BodyPortal>}>
+          <MapPickerModal wh={Number.isFinite(wh.lat) && Number.isFinite(wh.lng) ? wh : { ...wh, ...(OFFICIAL_POINT[warehouse] ?? { lat: -6.2, lng: 106.85 }) }} warehouse={warehouse} onClose={() => setMapModal(false)} onSaved={(w) => { setWh(w); setMapModal(false); window.alert(savedMsg(w)); }} />
+        </Suspense>
+      )}
 
       {allModal && (
         <BodyPortal>
@@ -308,8 +335,16 @@ export default function IdCardView({ session, initialNik }) {
 }
 
 function ManualGpsModal({ wh, warehouse, onClose, onSave }) {
-  const [radius, setRadius] = useState(String(wh.radius));
-  const input = 'w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-700';
+  const [f, setF] = useState({ lat: String(wh.lat), lng: String(wh.lng), radius: String(wh.radius) });
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const official = OFFICIAL_POINT[warehouse];
+  const input = 'w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-800 focus:ring-2 focus:ring-slate-900 focus:outline-none';
+  const submit = (e) => {
+    e.preventDefault();
+    const lat = Number(f.lat); const lng = Number(f.lng); const radius = Number(f.radius);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) { window.alert('Latitude dan Longitude wajib berupa angka.'); return; }
+    onSave({ lat, lng, radius });
+  };
   return (
     <BodyPortal>
     <div id="manual-gps-modal" className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="gps-modal-title">
@@ -321,35 +356,36 @@ function ManualGpsModal({ wh, warehouse, onClose, onSave }) {
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600" aria-label="Tutup"><X className="w-5 h-5" aria-hidden="true" /></button>
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); onSave(radius); }} className="space-y-3">
+        <form onSubmit={submit} className="space-y-3">
           <div>
             <label htmlFor="gps-wh-name" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Gudang Aktif</label>
             <input type="text" id="gps-wh-name" readOnly value={`Gudang ${warehouse}`} className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-700" />
           </div>
           <div>
-            <label htmlFor="gps-input-lat" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Latitude (Lintang) — titik resmi terkunci</label>
-            <input type="number" id="gps-input-lat" readOnly value={wh.lat} className={input} />
+            <label htmlFor="gps-input-lat" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Latitude (Lintang) *</label>
+            <input type="number" step="any" id="gps-input-lat" required value={f.lat} onChange={set('lat')} className={input} />
           </div>
           <div>
-            <label htmlFor="gps-input-lng" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Longitude (Bujur) — titik resmi terkunci</label>
-            <input type="number" id="gps-input-lng" readOnly value={wh.lng} className={input} />
+            <label htmlFor="gps-input-lng" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Longitude (Bujur) *</label>
+            <input type="number" step="any" id="gps-input-lng" required value={f.lng} onChange={set('lng')} className={input} />
           </div>
           <div>
-            <label htmlFor="gps-input-radius" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Pilih Radius Validasi GPS *</label>
-            <select id="gps-input-radius" required value={radius} onChange={(e) => setRadius(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold focus:ring-2 focus:ring-slate-900 focus:outline-none">
-              {RADIUS.map(([m, label]) => <option key={m} value={m}>{m} Meter ({m === 100 ? 'Rekomendasi Pabrik / Gudang' : label})</option>)}
-            </select>
+            <label htmlFor="gps-input-radius" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Radius Validasi GPS (meter) *</label>
+            <input type="number" id="gps-input-radius" required min="10" max="1000" step="1" value={f.radius} onChange={set('radius')} className={input} />
+            <p className="text-[10px] text-slate-500 mt-1">10–1000 meter. Contoh: 30 (ketat), 100 (rekomendasi gudang).</p>
           </div>
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-800 font-semibold space-y-1">
-            <div>✓ Staf hanya bisa absen jika berada dalam jarak radius yang dipilih dari titik koordinat ini.</div>
+            <div>✓ Staf hanya bisa absen jika berada dalam jarak radius dari titik koordinat ini.</div>
             <div className="text-[10px] text-slate-500 font-normal">Titik resmi baku: <b>MBI (-6.263295, 106.877066)</b> &amp; <b>MAI (-6.217808, 106.889398)</b>.</div>
           </div>
-          <div className="pt-1">
-            <button type="button" onClick={() => window.alert(`✅ Titik GPS Gudang ${warehouse} sudah memakai Koordinat Resmi Baku:\n\n• Latitude: ${wh.lat}\n• Longitude: ${wh.lng}\n• Radius: ${wh.radius} Meter`)} className="w-full py-2.5 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-xs rounded-xl border border-teal-300 transition flex items-center justify-center gap-1.5 shadow-2xs">
-              <MapPin className="w-4 h-4 text-teal-600" aria-hidden="true" />
-              <span>Kembalikan ke Titik Resmi Baku (Google Maps)</span>
-            </button>
-          </div>
+          {official && (
+            <div className="pt-1">
+              <button type="button" onClick={() => setF((x) => ({ ...x, lat: String(official.lat), lng: String(official.lng) }))} className="w-full py-2.5 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-xs rounded-xl border border-teal-300 transition flex items-center justify-center gap-1.5 shadow-2xs">
+                <MapPin className="w-4 h-4 text-teal-600" aria-hidden="true" />
+                <span>Kembalikan ke Titik Resmi Baku (Google Maps)</span>
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-2 pt-2">
             <button type="button" onClick={onClose} className="flex-1 py-2.5 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition">Batal</button>
             <button type="submit" className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl transition shadow-xs">Simpan Pengaturan</button>

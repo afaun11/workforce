@@ -1,5 +1,5 @@
 {
-  "version": "20261202_v2",
-  "updatedAt": "2026-12-02T14:00:00.000Z",
-  "description": "Cadangan & Ekspor Data: Download Excel 3-Sheet (Admin/Manager) dan Ekspor Cadangan Database .json (Admin, unduh saja)."
+  "version": "20261202_v3",
+  "updatedAt": "2026-12-02T16:00:00.000Z",
+  "description": "Titik GPS gudang bisa diatur lewat peta (ketuk/geser pin, Lokasi Saya, tempel link Google Maps) dengan radius 10-1000 m; Cek Jarak GPS disamakan dengan aturan server."
 }
